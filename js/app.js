@@ -19,6 +19,8 @@ const warnings = [];
 let data;
 let queue = Promise.resolve();
 let refreshPending = false;
+let refreshQueued = false;
+let settingsEdited = false;
 let initialized = false;
 let routeKey = '';
 let lastDay = today();
@@ -41,6 +43,7 @@ function route() {
 
 function render() {
   if (!data) return;
+  settingsEdited = false;
   const [view, argument] = route();
   const selected = view === 'product' ? 'inventory' : view;
   const key = view + ':' + (view === 'product' ? argument : '');
@@ -97,10 +100,10 @@ const context = {
   async changed(message, button) {
     channel?.postMessage('changed');
     const currentSession = session;
+    refreshPending = false;
     const updated = await snapshot();
     if (currentSession !== session) return;
     data = updated;
-    refreshPending = false;
     render();
     restoreFocus(button);
     if (message) notify(message);
@@ -112,35 +115,59 @@ const context = {
   }
 };
 
+function editing() {
+  return dialog.open || route()[0] === 'product' || route()[0] === 'settings' && settingsEdited;
+}
+
+function flushRefresh() {
+  if (!refreshPending || refreshQueued || editing() || !localMode && !navigator.onLine) return;
+  const currentSession = session;
+  refreshQueued = true;
+  context.run(async () => {
+    try {
+      if (currentSession !== session || !initialized || editing() || !refreshPending) return;
+      refreshPending = false;
+      const updated = await snapshot();
+      if (currentSession !== session) return;
+      if (editing()) {
+        refreshPending = true;
+        return;
+      }
+      data = updated;
+      render();
+    } finally {
+      refreshQueued = false;
+      flushRefresh();
+    }
+  });
+}
+
 function refreshFromOtherTab() {
   if (!initialized) return;
-  const [view] = route();
-  if (dialog.open || view === 'product' || view === 'settings' && app.contains(document.activeElement)) {
-    refreshPending = true;
-    return;
-  }
-  if (!localMode && !navigator.onLine) return;
-  const currentSession = session;
-  context.run(() => currentSession === session && context.changed());
+  refreshPending = true;
+  flushRefresh();
 }
 
 if (channel) channel.onmessage = refreshFromOtherTab;
+app.addEventListener('input', event => {
+  if (event.target.closest('#profile-form, #custom-category, #custom-unit')) settingsEdited = true;
+});
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
   if (warnings.length) showWarning();
-  else if (refreshPending) refreshFromOtherTab();
+  else if (refreshPending) flushRefresh();
   else refreshDay();
 });
 window.addEventListener('hashchange', () => {
   if (!initialized) return;
   if (dialog.open) dialog.close();
-  if (refreshPending) refreshFromOtherTab();
+  flushRefresh();
   render();
 });
 function refreshDay() {
   const day = today();
   if (document.hidden || !initialized || lastDay === day) return;
-  if (!dialog.open && route()[0] !== 'product') render();
+  if (!editing()) render();
   else $('span', dateLabel).textContent = formatDay(day);
 }
 
@@ -211,8 +238,16 @@ function loadFirebase() {
   });
 }
 
-function watchSync(adapter) {
-  stopSync = adapter.watch(refreshFromOtherTab, error => notify(operationError(error), true));
+function watchSync(adapter, currentSession) {
+  stopSync = adapter.watch(() => {
+    if (session !== currentSession) return;
+    if (initialized) refreshFromOtherTab();
+    else context.run(() => readCloud(adapter, currentSession));
+  }, error => {
+    if (session !== currentSession) return;
+    stopSync = undefined;
+    notify(operationError(error), true);
+  });
 }
 
 function showCloudSetup(adapter, currentSession) {
@@ -249,10 +284,9 @@ async function readCloud(adapter, currentSession) {
   try {
     const current = await adapter.snapshot();
     if (session !== currentSession) return;
-    if (current) {
-      openApp(current);
-      if (!stopSync) watchSync(adapter);
-    } else showCloudSetup(adapter, currentSession);
+    if (current) openApp(current);
+    else showCloudSetup(adapter, currentSession);
+    if (!stopSync) watchSync(adapter, currentSession);
   } catch (error) {
     if (session !== currentSession) return;
     showGate('同期データを開けませんでした',
@@ -295,8 +329,11 @@ async function init() {
     });
   }
   if (!localMode) {
-    showLogin();
-    if (navigator.onLine) loadFirebase().catch(() => {});
+    if (navigator.onLine) {
+      showGate('ログイン状態を確認しています', '<p role="status">読み込んでいます…</p>' +
+        '<a class="button secondary" href="?local=1">この端末のデータを開く</a>');
+      loadFirebase().catch(showLogin);
+    } else showLogin();
     return;
   }
   try {

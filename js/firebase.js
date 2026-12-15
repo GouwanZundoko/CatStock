@@ -60,6 +60,7 @@ export function cloudDatabase(uid) {
   const storeRef = name => collection(owner, name);
   const cache = new Map();
   let closed = false;
+  let lastSnapshotRevision;
 
   function checkAccount() {
     if (closed || auth.currentUser?.uid !== uid) throw new Error('ログインし直してください。');
@@ -115,6 +116,7 @@ export function cloudDatabase(uid) {
   return {
     async snapshot() {
       const { revision, entries } = await read(stores);
+      lastSnapshotRevision = revision?.id;
       if (!revision && stores.every(name => !entries[name].records.size)) return null;
       return {
         products: structuredClone([...entries.products.records.values()]),
@@ -157,7 +159,8 @@ export function cloudDatabase(uid) {
     },
     watch(refresh, onError) {
       return onSnapshot(revisionRef, { includeMetadataChanges: true }, event => {
-        if (!event.metadata.fromCache) refresh();
+        if (!event.metadata.fromCache && !event.metadata.hasPendingWrites &&
+            event.data()?.id !== lastSnapshotRevision) refresh();
       }, onError);
     },
     close() {

@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = 'neko-home:' + scope + ':';
-const cacheName = prefix + 'v5';
+const cacheName = prefix + 'v6';
 const files = [
   'index.html', 'manifest.json', 'css/style.css',
   'js/app.js', 'js/db.js', 'js/utils.js', 'js/inventory.js', 'js/calendar.js',
