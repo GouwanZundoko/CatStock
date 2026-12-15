@@ -27,6 +27,7 @@ async function resizedPhoto(file) {
 
 export function renderSettings(app, data, ctx) {
   const settings = data.settings;
+  const dataLocation = ctx.localMode ? 'この端末' : '同期中のアカウント';
   const tags = items => items.length ? '<div class="custom-tags">' + items.map(item => '<span>' + esc(item) + '</span>').join('') + '</div>' : '';
   const sampleCount = data.products.filter(item => item.sample).length;
   app.innerHTML = '<div class="page-head"><h1>設定</h1></div><div class="settings-layout"><div class="stack">' +
@@ -43,12 +44,16 @@ export function renderSettings(app, data, ctx) {
     '<button type="submit" class="button secondary">追加</button></form>' + tags(settings.customCategories) +
     '<form id="custom-unit" class="inline-form">' + field('独自単位', 'value', '', 'maxlength="120" required placeholder="単位名"') +
     '<button type="submit" class="button secondary">追加</button></form>' + tags(settings.customUnits) + '</section></div><div class="stack">' +
-    '<section class="panel"><h2>データ管理・家族共有</h2><p>データはこのブラウザに保存されます。ブラウザのデータを消去すると失われるため、定期的にバックアップしてください。</p>' +
+    '<section class="panel"><h2>データ管理</h2><p>' +
+    (ctx.localMode ? 'データはこのブラウザに保存されます。' : '同じアカウントでログインした端末にデータを同期します。同期データの編集にはインターネット接続が必要です。') +
+    '</p>' + (ctx.localMode
+      ? '<a class="button secondary" href="?">ログイン画面を開く</a>'
+      : '<button type="button" class="button secondary" id="logout">ログアウト</button>') +
     '<p class="updated-at">' + icon('clock', 17) + '最終更新 ' + esc(formatStamp(lastUpdate(data))) + '</p>' +
     '<div class="settings-actions"><button type="button" class="button primary" id="json-export">' + icon('download', 18) +
     'JSON バックアップを保存</button><button type="button" class="button secondary" id="json-import">JSON から復元</button>' +
     '<input type="file" id="json-file" accept=".json,application/json" hidden></div>' +
-    '<p class="muted">JSON を AirDrop やメッセージで共有できます。復元すると、この端末の現在のデータは上書きされます。</p>' +
+    '<p class="muted">復元すると、' + dataLocation + 'のデータが上書きされます。</p>' +
     (sampleCount ? '<button type="button" class="button danger-outline" id="delete-samples">サンプル商品を削除（' + sampleCount + ' 品）</button>' : '') +
     '<button type="button" class="button danger-outline" id="delete-all">' + icon('trash', 17) + '全データを削除</button></section>' +
     '<section class="panel"><h2>Appleカレンダー連携</h2><button type="button" class="button secondary" id="settings-ics"' +
@@ -77,7 +82,7 @@ export function renderSettings(app, data, ctx) {
   }
 
   $('#json-export', app).onclick = () => ctx.run(async () => {
-    downloadBackup(await snapshot());
+    downloadBackup(ctx.localMode || navigator.onLine ? await snapshot() : data);
     notify('バックアップを出力しました。');
   });
   $('#settings-ics', app).onclick = () => calendarExportDialog(data.schedules);
@@ -95,7 +100,7 @@ export function renderSettings(app, data, ctx) {
       return;
     }
     if (!await confirmAction('バックアップから復元しますか？',
-      '更新日時 ' + formatStamp(imported.updatedAt) + ' のバックアップで、この端末の現在のデータをすべて上書きします。', '上書きして復元')) return;
+      '更新日時 ' + formatStamp(imported.updatedAt) + ' のバックアップで、' + dataLocation + 'のデータをすべて上書きします。', '上書きして復元')) return;
     ctx.run(async () => {
       await replaceData(imported);
       await ctx.changed('バックアップを復元しました。');
@@ -110,10 +115,11 @@ export function renderSettings(app, data, ctx) {
     });
   };
   $('#delete-all', app).onclick = async () => {
-    if (!await confirmAction('全データを削除しますか？', '商品・予定・履歴・設定がすべて削除されます。復元には事前のバックアップが必要です。', 'すべて削除する')) return;
+    if (!await confirmAction('全データを削除しますか？', dataLocation + 'の商品・予定・履歴・設定がすべて削除されます。復元には事前のバックアップが必要です。', 'すべて削除する')) return;
     ctx.run(async () => {
       await replaceData(null);
       await ctx.changed('すべてのデータを削除しました。');
     });
   };
+  if (!ctx.localMode) $('#logout', app).onclick = () => ctx.run(ctx.logout);
 }

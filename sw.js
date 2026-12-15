@@ -1,10 +1,10 @@
 const scope = self.registration.scope;
 const prefix = 'neko-home:' + scope + ':';
-const cacheName = prefix + 'v4';
+const cacheName = prefix + 'v5';
 const files = [
   'index.html', 'manifest.json', 'css/style.css',
   'js/app.js', 'js/db.js', 'js/utils.js', 'js/inventory.js', 'js/calendar.js',
-  'js/history.js', 'js/settings.js', 'js/export.js',
+  'js/history.js', 'js/settings.js', 'js/export.js', 'js/firebase.js',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png'
 ];
 const urls = new Set(files.map(file => new URL(file, scope).href));

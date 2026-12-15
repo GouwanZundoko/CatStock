@@ -54,6 +54,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .top-settings { border: 1px solid var(--line); background: var(--paper); }
 main.shell { padding-top: 27px; padding-bottom: calc(114px + env(safe-area-inset-bottom)); }
 .loading, .error-panel { margin-top: 24px; }
+.account-panel { max-width: 460px; margin: 32px auto; }
+.account-panel h1 { margin-bottom: 16px; }
 .hero {
   min-height: 172px;
   display: flex;

@@ -3,9 +3,14 @@ import {
   dateValid, timeValid, dateTimeValid, safeUrl, pendingPurchase, extra
 } from './utils.js';
 
-const stores = ['products', 'schedules', 'histories', 'settings'];
+export const stores = ['products', 'schedules', 'histories', 'settings'];
 const settingsId = 'app';
 let database;
+let cloudDatabase;
+
+export function useCloudDatabase(adapter) {
+  cloudDatabase = adapter;
+}
 
 function roundStoredQuantity(item, key) {
   const quantity = item[key];
@@ -58,7 +63,7 @@ export function openDatabase() {
   });
 }
 
-const result = request => new Promise((resolve, reject) => {
+const result = request => request instanceof Promise ? request : new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
@@ -80,9 +85,15 @@ async function transaction(names, mode, work) {
     throw error;
   }
 }
-const write = (names, work) => transaction(names, 'readwrite', work);
+const write = (names, work) => cloudDatabase
+  ? cloudDatabase.write(names, work)
+  : transaction(names, 'readwrite', work);
 
 export function snapshot() {
+  return cloudDatabase ? cloudDatabase.snapshot() : localSnapshot();
+}
+
+export function localSnapshot() {
   return transaction(stores, 'readonly', async objects => {
     const [products, schedules, histories, settings] = await Promise.all([
       result(objects.products.getAll()), result(objects.schedules.getAll()),
@@ -366,9 +377,9 @@ export function validateBackup(data) {
   return data;
 }
 
-export function replaceData(data) {
+export function replaceData(data, { firstImport = false } = {}) {
   const validated = data ? validateBackup(data) : null;
-  return write(stores, objects => {
+  const replace = objects => {
     for (const name of stores) objects[name].clear();
     objects.settings.put(validated?.settings || defaults());
     if (validated) {
@@ -376,5 +387,6 @@ export function replaceData(data) {
       for (const item of validated.schedules) objects.schedules.add(roundStoredQuantity(item, 'purchaseQuantity'));
       for (const item of validated.histories) objects.histories.add(item);
     }
-  });
+  };
+  return firstImport ? cloudDatabase.write(stores, replace, { firstImport }) : write(stores, replace);
 }
